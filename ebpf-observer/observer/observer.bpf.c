@@ -1,7 +1,6 @@
 #include "vmlinux.h"
 #include <bpf/bpf_helpers.h>
 #include "observer.h"
-#include <sys/time.h>
 
 #define NSEC_PER_USEC 1000ULL
 #define NSEC_PER_MSEC 1000000ULL
@@ -61,6 +60,23 @@ int on_sys_enter(void *ctx)
 	 * entry timestamp (bpf_ktime_get_ns()) in syscall_start, keyed by
 	 * pid_tgid. Increment start_failures if the update fails.
 	 */
+
+    __u64 pid_tgid = bpf_get_current_pid_tgid();
+
+	if (!is_target(pid_tgid)){
+		return 0;
+	}
+
+
+	__u64 entry_timestamp = bpf_ktime_get_ns();
+
+	int ret = bpf_map_update_elem(&syscall_start, &pid_tgid, &entry_timestamp, BPF_ANY);
+	if (ret < 0) {
+		struct syscall_stats *stats = this_cpu_stats();
+		if(stats) {
+			stats->start_failures++;
+		}
+	}
 	return 0;
 }
 
