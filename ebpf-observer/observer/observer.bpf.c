@@ -63,9 +63,8 @@ int on_sys_enter(void *ctx)
 
     __u64 pid_tgid = bpf_get_current_pid_tgid();
 
-	if (!is_target(pid_tgid)){
+	if (!is_target(pid_tgid))
 		return 0;
-	}
 
 
 	__u64 entry_timestamp = bpf_ktime_get_ns();
@@ -73,9 +72,8 @@ int on_sys_enter(void *ctx)
 	int ret = bpf_map_update_elem(&syscall_start, &pid_tgid, &entry_timestamp, BPF_ANY);
 	if (ret < 0) {
 		struct syscall_stats *stats = this_cpu_stats();
-		if(stats) {
+		if(stats)
 			stats->start_failures++;
-		}
 	}
 	return 0;
 }
@@ -93,15 +91,13 @@ int on_sys_exit(struct trace_event_raw_sys_exit *ctx)
 	__u64 tgid = bpf_get_current_pid_tgid();
 	__u64 full_tgid = tgid;
 	
-	if (!is_target(tgid)) {
+	if (!is_target(tgid))
 		return 0;
-	}
 
 	struct syscall_stats *st = this_cpu_stats();
 
-	if(!st) {
+	if(!st)
 		return 0;
-	}
 	
 	__u64 *start = bpf_map_lookup_elem(&syscall_start, &full_tgid);
 
@@ -122,13 +118,11 @@ int on_sys_exit(struct trace_event_raw_sys_exit *ctx)
 	bpf_map_delete_elem(&syscall_start, &full_tgid);
 	__u32 bucket = duration_bucket(duration);
 
-	if (bucket < 5) {
+	if (bucket < 5)
 		st->duration_hist[bucket]++;
-	}
 
-	if (ctx->ret < 0) {
+	if (ctx->ret < 0)
 		st->errors++;
-	}
 
 	return 0;
 }

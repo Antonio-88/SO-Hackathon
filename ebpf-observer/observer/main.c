@@ -74,14 +74,16 @@ static int read_totals(const struct bpf_map *map, struct syscall_stats *percpu,
 	 * TODO 6: stats is a PERCPU_ARRAY. Read key 0 into percpu (one entry
 	 * per CPU) with bpf_map__lookup_elem() and sum all entries into total.
 	 */
-	(void)map;
-	(void)percpu;
-	(void)ncpus;
-	(void)zero;
-	(void)cpu;
-	(void)err;
-	(void)stats_add;
+	err = bpf_map_lookup_elem(map, &zero, sizeof(zero), percpu, sizeof(*percpu) * ncpus, 0);
+
+	if (err)
+		return err;
+
 	memset(total, 0, sizeof(*total));
+	for (cpu = 0; cpu < ncpus; cpu++) {
+		stats_add(total, &percpu[cpu]);
+	}
+
 	return 0;
 }
 
