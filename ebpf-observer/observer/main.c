@@ -8,6 +8,8 @@
 #include <unistd.h>
 #include <linux/types.h>
 #include <bpf/libbpf.h>
+#include <getopt.h>
+#include <time.h>
 
 #include "observer.h"
 #include "observer.skel.h"
@@ -87,7 +89,7 @@ static int read_totals(const struct bpf_map *map, struct syscall_stats *percpu,
 	return 0;
 }
 
-static void print_sample(pid_t pid, const struct syscall_stats *s)
+static void print_sample(FILE *f, pid_t pid, const struct syscall_stats *s)
 {
 	unsigned long long calls = 0;
 	int b;
@@ -95,19 +97,19 @@ static void print_sample(pid_t pid, const struct syscall_stats *s)
 	for (b = 0; b < SYSCALL_HIST_BUCKETS; b++)
 		calls += s->duration_hist[b];
 
-	printf("{\"timestamp\":%lld,\"pid\":%d", (long long)time(NULL), pid);
-	printf(",\"syscall_count\":%llu", calls);
-	printf(",\"syscall_errors\":%llu", (unsigned long long)s->errors);
-	printf(",\"unmatched_exits\":%llu",
-		   (unsigned long long)s->unmatched_exits);
-	printf(",\"start_failures\":%llu",
-		   (unsigned long long)s->start_failures);
-	printf(",\"syscall_duration_histogram\":[");
+	fprintf(f, "{\"timestamp\":%lld,\"pid\":%d", (long long)time(NULL), pid);
+	fprintf(f, ",\"syscall_count\":%llu", calls);
+	fprintf(f, ",\"syscall_errors\":%llu", (unsigned long long)s->errors);
+	fprintf(f, ",\"unmatched_exits\":%llu",
+		(unsigned long long)s->unmatched_exits);
+	fprintf(f, ",\"start_failures\":%llu",
+		(unsigned long long)s->start_failures);
+	fprintf(f, ",\"syscall_duration_histogram\":[");
 	for (b = 0; b < SYSCALL_HIST_BUCKETS; b++)
-		printf("%s%llu", b ? "," : "",
-			   (unsigned long long)s->duration_hist[b]);
-	printf("]}\n");
-	fflush(stdout);
+		fprintf(f, "%s%llu", b ? "," : "",
+			(unsigned long long)s->duration_hist[b]);
+	fprintf(f, "]}\n");
+	fflush(f);
 }
 
 int main(int argc, char **argv)
@@ -115,21 +117,46 @@ int main(int argc, char **argv)
 	struct syscall_stats prev = {0}, cur, delta;
 	struct syscall_stats *percpu = NULL;
 	struct observer_bpf *skel = NULL;
+	double interval = SAMPLE_INTERVAL_SEC;
+	int duration = 0;
+	const char *out_path = NULL;
+	FILE *out = stdout;
 	int ret = 1;
 	int ncpus;
 	pid_t pid;
-	int err;
+	int err, opt;
 
-	if (argc != 2 || parse_pid(argv[1], &pid)) {
-		fprintf(stderr, "Usage: %s PID\n", argv[0]);
+	while ((opt = getopt(argc, argv, "i:o:d:")) != -1) {
+		if (opt == 'i') {
+			interval = atof(optarg);
+		} else if (opt == 'o') {
+			out_path = optarg;
+		} else if (opt == 'd') {
+			duration = atoi(optarg);
+		} else {
+			fprintf(stderr, "Usage: %s [-i interval] [-o file] [-d duration] PID\n", argv[0]);
+			return 1;
+		}
+	}
+
+	if (interval <= 0 || optind + 1 != argc || parse_pid(argv[optind], &pid)) {
+		fprintf(stderr, "Usage: %s [-i interval] [-o file] [-d duration] PID\n", argv[0]);
 		return 1;
+	}
+
+	if (out_path) {
+		out = fopen(out_path, "w");
+		if (!out) {
+			perror("fopen");
+			return 1;
+		}
 	}
 
 	ncpus = libbpf_num_possible_cpus();
 	if (ncpus <= 0) {
 		fprintf(stderr, "Cannot determine CPU count: %s\n",
 			strerror(-ncpus));
-		return 1;
+		goto out;
 	}
 
 	percpu = calloc(ncpus, sizeof(*percpu));
@@ -154,12 +181,18 @@ int main(int argc, char **argv)
 		goto out;
 	}
 
+	struct timespec ts = {
+		.tv_sec = (time_t)interval,
+		.tv_nsec = (long)((interval - (time_t)interval) * 1e9),
+	};
+	time_t start_time = time(NULL);
+
 	signal(SIGINT, on_signal);
 	signal(SIGTERM, on_signal);
 	fprintf(stderr, "Watching PID %d; Ctrl-C to stop.\n", pid);
 
 	while (!stopping) {
-		sleep(SAMPLE_INTERVAL_SEC);
+		nanosleep(&ts, NULL);
 		if (stopping)
 			break; /* don't emit a partial interval */
 
@@ -172,12 +205,17 @@ int main(int argc, char **argv)
 		delta = cur;
 		stats_sub(&delta, &prev);
 		prev = cur;
-		print_sample(pid, &delta);
+		print_sample(out, pid, &delta);
+
+		if (duration > 0 && time(NULL) - start_time >= duration)
+			break;
 	}
 	ret = 0;
 
 out:
 	observer_bpf__destroy(skel);
 	free(percpu);
+	if (out && out != stdout)
+		fclose(out);
 	return ret;
 }
