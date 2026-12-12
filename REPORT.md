@@ -182,3 +182,47 @@ static int read_totals(const struct bpf_map *map, struct syscall_stats *percpu,
 	return 0;
 }
 ```
+
+# Bonus 1 — Command-Line Options (`-i`, `-o`, `-d`)
+
+The userspace observer (`observer/main.c`) was extended using `getopt()` to support configurable sampling intervals, output redirection, and bounded execution durations while preserving the default behavior when no flags are provided:
+
+* **`-i <interval>`** — Sets the sampling interval in seconds (supports sub-second values such as `0.1` or `0.5`). Replaced `sleep()` with `nanosleep()` to support nanosecond-level precision.
+* **`-o <file>`** — Redirects the JSON output stream directly to the specified file path instead of `stdout`.
+* **`-d <duration>`** — Automatically stops data collection after the specified number of seconds, tracking elapsed time with `clock_gettime(CLOCK_MONOTONIC, ...)`.
+
+### Usage Example
+```bash
+sudo ./bazel-bin/observer/observer -i 0.5 -d 5 -o results/test.json <PID>
+```
+# Bonus 2 — Results Visualization (`plot_results.py`)
+
+To visually analyze the collected JSON telemetry, `plot_results.py` was implemented using `matplotlib`. The script iterates over all `.json` files in `results/` and generates two plots per benchmark run:
+1. **`*_timp.png`** — Time-series plot showing the evolution of `syscall_count` over the execution lifetime.
+2. **`*_hist.png`** — Bar chart displaying the syscall duration distribution across the 5 latency buckets (`<10us`, `<100us`, `<1ms`, `<10ms`, `>=10ms`).
+
+### Generating the Plots
+```bash
+python3 plot_results.py
+```
+
+### Results and Observations
+
+#### 1. `cpu-intensive` Workload (SHM vs. UNIX Socket vs. Network Socket)
+* **Shared Memory (`shm`):** The syscall count stays near `0` throughout almost the entire execution because data is exchanged directly in user-space shared memory without kernel transitions.
+* **UNIX Domain Socket (`unix`) and Network Socket (`net`):** Both exhibit a significantly higher volume of syscalls (`read`/`write`) required to copy messages through the kernel.
+
+| IPC Mechanism | Time-Series (`syscall_count`) | Latency Histogram |
+| :--- | :---: | :---: |
+| **SHM** | ![CPU SHM Time](results/cpu-intensive-shm-consumer_timp.png) | ![CPU SHM Hist](results/cpu-intensive-shm-consumer_hist.png) |
+| **UNIX Socket** | ![CPU UNIX Time](results/cpu-intensive-unix-consumer_timp.png) | ![CPU UNIX Hist](results/cpu-intensive-unix-consumer_hist.png) |
+| **Network Socket** | ![CPU Net Time](results/cpu-intensive-net-consumer_timp.png) | ![CPU Net Hist](results/cpu-intensive-net-consumer_hist.png) |
+
+#### 2. `io-intensive` Workload (SHM vs. UNIX Socket vs. Network Socket)
+* Unlike `cpu-intensive` (where most syscalls complete in `<10us`), the `io-intensive` latency histogram shifts noticeably toward the `<1ms` and `<10ms` buckets, reflecting blocking I/O operations and synchronization overhead.
+
+| IPC Mechanism | Time-Series (`syscall_count`) | Latency Histogram |
+| :--- | :---: | :---: |
+| **SHM** | ![IO SHM Time](results/io-intensive-shm-consumer_timp.png) | ![IO SHM Hist](results/io-intensive-shm-consumer_hist.png) |
+| **UNIX Socket** | ![IO UNIX Time](results/io-intensive-unix-consumer_timp.png) | ![IO UNIX Hist](results/io-intensive-unix-consumer_hist.png) |
+| **Network Socket** | ![IO Net Time](results/io-intensive-net-consumer_timp.png) | ![IO Net Hist](results/io-intensive-net-consumer_hist.png) |

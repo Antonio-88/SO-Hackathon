@@ -1,0 +1,13 @@
+{"timestamp":1797086622,"pid":10208,"syscall_count":2260,"syscall_errors":0,"unmatched_exits":1,"start_failures":0,"syscall_duration_histogram":[6,733,1262,259,0]}
+{"timestamp":1797086623,"pid":10208,"syscall_count":2504,"syscall_errors":0,"unmatched_exits":0,"start_failures":0,"syscall_duration_histogram":[5,857,1396,246,0]}
+{"timestamp":1797086624,"pid":10208,"syscall_count":2526,"syscall_errors":0,"unmatched_exits":0,"start_failures":0,"syscall_duration_histogram":[6,868,1462,189,1]}
+{"timestamp":1797086625,"pid":10208,"syscall_count":2780,"syscall_errors":0,"unmatched_exits":0,"start_failures":0,"syscall_duration_histogram":[8,982,1603,187,0]}
+{"timestamp":1797086626,"pid":10208,"syscall_count":2645,"syscall_errors":0,"unmatched_exits":0,"start_failures":0,"syscall_duration_histogram":[6,896,1552,191,0]}
+{"timestamp":1797086627,"pid":10208,"syscall_count":2206,"syscall_errors":0,"unmatched_exits":0,"start_failures":0,"syscall_duration_histogram":[4,722,1175,305,0]}
+{"timestamp":1797086628,"pid":10208,"syscall_count":2639,"syscall_errors":0,"unmatched_exits":0,"start_failures":0,"syscall_duration_histogram":[6,895,1504,234,0]}
+{"timestamp":1797086629,"pid":10208,"syscall_count":2587,"syscall_errors":0,"unmatched_exits":0,"start_failures":0,"syscall_duration_histogram":[8,890,1502,187,0]}
+{"timestamp":1797086630,"pid":10208,"syscall_count":2735,"syscall_errors":0,"unmatched_exits":0,"start_failures":0,"syscall_duration_histogram":[7,950,1600,178,0]}
+{"timestamp":1797086631,"pid":10208,"syscall_count":2736,"syscall_errors":0,"unmatched_exits":0,"start_failures":0,"syscall_duration_histogram":[5,949,1596,186,0]}
+{"timestamp":1797086632,"pid":10208,"syscall_count":2559,"syscall_errors":0,"unmatched_exits":0,"start_failures":0,"syscall_duration_histogram":[6,869,1451,233,0]}
+{"timestamp":1797086633,"pid":10208,"syscall_count":1708,"syscall_errors":0,"unmatched_exits":0,"start_failures":0,"syscall_duration_histogram":[7,528,1063,110,0]}
+{"timestamp":1797086634,"pid":10208,"syscall_count":0,"syscall_errors":0,"unmatched_exits":0,"start_failures":0,"syscall_duration_histogram":[0,0,0,0,0]}
