@@ -226,3 +226,87 @@ python3 plot_results.py
 | **SHM** | ![IO SHM Time](results/io-intensive-shm-consumer_timp.png) | ![IO SHM Hist](results/io-intensive-shm-consumer_hist.png) |
 | **UNIX Socket** | ![IO UNIX Time](results/io-intensive-unix-consumer_timp.png) | ![IO UNIX Hist](results/io-intensive-unix-consumer_hist.png) |
 | **Network Socket** | ![IO Net Time](results/io-intensive-net-consumer_timp.png) | ![IO Net Hist](results/io-intensive-net-consumer_hist.png) |
+
+# Bonus 3 — Comparison with Existing Tools (`strace -c`, `perf`, `bpftrace`)
+
+To check that our observer works well, we ran the same program under the observer and under other tools (`strace`, `bpftrace`, `perf`) and compared two things: how many syscalls each tool counts, and how much each tool slows the program down.
+
+### Workload
+
+We wrote a small program, `work.c`, that calls `getppid()` in a loop `N` times. This way we know how many syscalls to expect: `N`, plus a few dozen that the program makes when it starts (loading libraries etc.). So we can see which tool counts correctly.
+
+```c
+for (long i = 0; i < n; i++)
+	getppid();
+```
+
+### How We Measured
+
+Machine: Ubuntu 24.04, kernel 6.14.0-33, `perf` 6.8.12, `bpftrace` installed with apt.
+
+* **Baseline:** `time ./work 500000`
+* **`strace`:** `time strace -c -f -o /dev/null ./work 500000`. The syscall table was taken from a separate run with 5,000,000 iterations.
+* **`bpftrace`:** `sudo bpftrace -c './work 500000' -e '<probes>'`. On `sys_enter` we save the time for the thread, and on `sys_exit` we count the call and put its duration in a histogram.
+* **Observer:** we attached it to `(sleep 2; exec ./work 5000000)`. The `sleep 2` gives the observer time to load before `work` starts. Then we summed `syscall_count` from all the JSON lines.
+* **`perf`:** we tried `perf trace -s`, `perf stat -e raw_syscalls:sys_enter,raw_syscalls:sys_exit` and the same with `-a` (whole system).
+
+### Usage Example
+
+```bash
+(sleep 2; exec ./work 5000000) &
+sudo ./bazel-bin/observer/observer -o results/obs.json $!
+```
+
+### Results
+
+| Tool | Iterations | Syscalls reported | Real count | Wall time | Slowdown |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **No tool (baseline)** | 500,000 | n/a | ~500,000 | 0.326 s | 1x |
+| **`strace -c -f`** | 5,000,000 | 5,000,029 | ~5,000,000 | n/a | n/a |
+| **`strace -c -f`** (timing run) | 500,000 | n/a | ~500,000 | 11.375 s | ~35x |
+| **`bpftrace`** | 500,000 | 500,031 enter / 500,030 exit | ~500,000 | not measured | not measured |
+| **Observer** | 5,000,000 | 5,000,037 | ~5,000,000 | not measured | not measured |
+| **`perf trace` / `perf stat`** | 500,000 | 0 | ~500,000 | n/a | n/a |
+
+All the tools that worked count almost exactly the real number. The extra 29-37 syscalls come from the program startup (`execve`, `mmap`, `openat`, ...). The observer shows a few more than `strace` because we attached it to the subshell before the `exec`, so it also saw the subshell's syscalls. `bpftrace` has one more `enter` than `exit` because the last syscall (`exit_group`) never returns.
+
+`strace` adds about (11.375 - 0.326) / 500,000 = **22 us per syscall**. This happens because `strace` uses `ptrace`, which stops the program twice for every syscall (at entry and at exit), so the whole run is ~35x slower. The eBPF tools run inside the kernel and don't stop the program, but we did not time them, so we can't give a number for their overhead.
+
+### Example Output
+
+**Observer** (one line per second):
+```json
+{"timestamp":1797086515,"pid":4596,"syscall_count":738894,"syscall_errors":0,"unmatched_exits":0,"start_failures":0,"syscall_duration_histogram":[738872,21,1,0,0]}
+```
+
+**`strace -c`:**
+```
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+100.00   18.917670           3   5000000           getppid
+  0.00    0.000000           0         1           read
+  0.00    0.000000           0         8           mmap
+...
+100.00   18.917670           3   5000029         1 total
+```
+
+**`bpftrace`:**
+```
+@enter: 500031
+@exit: 500030
+@hist:
+[512, 1K)         499109 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
+[1K, 2K)             502 |                                                    |
+[2K, 4K)               5 |                                                    |
+[4K, 8K)             385 |                                                    |
+[8K, 16K)             26 |                                                    |
+...
+```
+
+### Observations
+
+* **The counts are correct.** Our observer gives the same number as `strace` and `bpftrace` (the difference is under 0.001%).
+* **Almost all syscalls are fast.** In `bpftrace`, 99.8% of the calls are in the `[512 ns, 1 us)` bucket, and in our observer almost all are in `<10us`. The few slow ones (up to a few ms) are probably the process being interrupted or moved off the CPU. The measured time also includes the time spent in the eBPF probes, so the real `getppid` is a bit faster than what we see.
+* **`strace` is very slow.** It is accurate, but ~35x slower on a program that makes many syscalls, so the times it shows are not what the program really does. It is good for debugging, not for measuring.
+* **Our observer is more limited.** It watches only one process and gives only totals, while `strace -c` also shows a table per syscall. Our histogram buckets (`<10us`, `<100us`, `<1ms`, `<10ms`, `>=10ms`) are also bigger than the ones from `bpftrace` (powers of 2).
+* **`perf` did not work for us.** `perf trace` printed nothing, and `perf stat` (for the process and with `-a`) showed 0 events for `raw_syscalls:*`, even though `perf list` shows those tracepoints and the program spent 0.27 s in kernel mode. We think it is a version mismatch between `perf` 6.8.12 (package `linux-tools-6.8.0`) and the kernel 6.14.0-33, so we left it out of the comparison.
