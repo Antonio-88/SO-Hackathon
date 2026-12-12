@@ -61,7 +61,6 @@ static void stats_sub(struct syscall_stats *dst,
 	dst->errors -= src->errors;
 	dst->unmatched_exits -= src->unmatched_exits;
 	dst->start_failures -= src->start_failures;
-
 }
 
 static int read_totals(const struct bpf_map *map, struct syscall_stats *percpu,
