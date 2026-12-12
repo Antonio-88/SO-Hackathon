@@ -90,6 +90,46 @@ int on_sys_exit(struct trace_event_raw_sys_exit *ctx)
 	 *  - increment the matching duration_hist bucket
 	 *  - increment errors if ctx->ret < 0
 	 */
+	__u64 tgid = bpf_get_current_pid_tgid();
+	__u64 full_tgid = tgid;
+	
+	if (!is_target(tgid)) {
+		return 0;
+	}
+
+	struct syscall_stats *st = this_cpu_stats();
+
+	if(!st) {
+		return 0;
+	}
+	
+	__u64 *start = bpf_map_lookup_elem(&syscall_start, &full_tgid);
+
+	if (!start) {
+		st->unmatched_exits++;
+		return 0;
+	}
+
+	__u64 current = bpf_ktime_get_ns();
+	__u64 duration;
+
+	if (current >= *start) {
+		duration = current - *start;
+	} else {
+		duration = 0;
+	}
+
+	bpf_map_delete_elem(&syscall_start, &full_tgid);
+	__u32 bucket = duration_bucket(duration);
+
+	if (bucket < 5) {
+		st->duration_hist[bucket]++;
+	}
+
+	if (ctx->ret < 0) {
+		st->errors++;
+	}
+
 	return 0;
 }
 
